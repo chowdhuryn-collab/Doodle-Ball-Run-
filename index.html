@@ -1,0 +1,672 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Home Run Heroes ⚾</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;
+ background:#17251c;
+ color:white;
+ font-family:Arial,sans-serif;
+ text-align:center;
+}
+header{
+ background:#17251c;
+ padding:12px;
+ display:flex;
+ justify-content:space-between;
+ align-items:center;
+ max-width:1000px;
+ margin:auto;
+}
+h1{font-size:25px;margin:5px;color:#ffe18a}
+button{
+ border:0;
+ border-radius:9px;
+ padding:12px 19px;
+ background:#ffcb52;
+ color:#34240b;
+ font-weight:bold;
+ font-size:15px;
+ cursor:pointer;
+}
+button:hover{background:#ffe18a}
+.game{
+ max-width:1000px;
+ margin:0 auto;
+ padding:10px;
+}
+.scoreboard{
+ display:flex;
+ justify-content:space-around;
+ flex-wrap:wrap;
+ gap:10px;
+ background:#253b2c;
+ border:2px solid #49634b;
+ border-radius:12px;
+ padding:12px;
+ margin-bottom:10px;
+}
+.stat{min-width:65px}
+.stat b{display:block;font-size:24px;color:#ffe18a}
+.stat span{font-size:11px;color:#c4d7c4}
+.canvas-wrap{
+ width:100%;
+ position:relative;
+ overflow:hidden;
+ border:4px solid #a77c43;
+ border-radius:12px;
+ background:#8fcaed;
+}
+canvas{
+ width:100%;
+ display:block;
+ aspect-ratio:16/9;
+}
+.message{
+ font-size:21px;
+ font-weight:bold;
+ min-height:32px;
+ margin:12px;
+ color:#ffe18a;
+}
+.controls{
+ display:flex;
+ justify-content:center;
+ flex-wrap:wrap;
+ gap:10px;
+ margin:15px 0;
+}
+#swing{
+ background:#ffcc4d;
+ font-size:23px;
+ padding:17px 55px;
+ border-radius:15px;
+ box-shadow:0 5px #a36b20;
+}
+#swing:active{
+ transform:translateY(4px);
+ box-shadow:0 1px #a36b20;
+}
+.help{
+ background:#253b2c;
+ padding:14px;
+ border-radius:12px;
+ margin-top:12px;
+ color:#d6e6d6;
+ font-size:14px;
+ line-height:1.7;
+}
+.overlay{
+ position:absolute;
+ inset:0;
+ background:#102016dd;
+ display:flex;
+ flex-direction:column;
+ align-items:center;
+ justify-content:center;
+ gap:15px;
+}
+.overlay h2{font-size:38px;margin:0;color:#ffe18a}
+.overlay p{font-size:17px;margin:0 15px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<header>
+<h1>⚾ HOME RUN HEROES</h1>
+<button onclick="restart()">↻ Restart</button>
+</header>
+
+<div class="game">
+
+<div class="scoreboard">
+ <div class="stat"><b id="score">0</b><span>SCORE</span></div>
+ <div class="stat"><b id="outs">0</b><span>OUTS</span></div>
+ <div class="stat"><b id="hits">0</b><span>HITS</span></div>
+ <div class="stat"><b id="runs">0</b><span>RUNS</span></div>
+ <div class="stat"><b id="level">1</b><span>LEVEL</span></div>
+</div>
+
+<div class="canvas-wrap">
+<canvas id="game" width="900" height="506"></canvas>
+
+<div class="overlay" id="startScreen">
+ <div style="font-size:65px">🌭 ⚾ 🥜</div>
+ <h2>HOME RUN HEROES</h2>
+ <p>Step up to the plate!</p>
+ <button onclick="startGame()">PLAY BALL!</button>
+ <p style="font-size:13px">Press SPACE or click SWING to hit!</p>
+</div>
+
+<div class="overlay hidden" id="endScreen">
+ <div style="font-size:60px">🏆</div>
+ <h2>GAME OVER!</h2>
+ <p id="finalScore">Final Score: 0</p>
+ <button onclick="restart()">PLAY AGAIN</button>
+</div>
+</div>
+
+<div class="message" id="message">Ready to play?</div>
+
+<div class="controls">
+ <button id="swing" onclick="swing()">⚾ SWING!</button>
+</div>
+
+<div class="help">
+ <b>HOW TO PLAY</b><br>
+ Wait for the baseball to approach the batter.<br>
+ Press <b>SPACE</b> or click <b>SWING!</b> at the right moment.<br>
+ Perfect timing = HOME RUN! 💥<br>
+ Three outs and the game is over.
+</div>
+</div>
+
+<script>
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+
+const W=900,H=506;
+
+let playing=false;
+let gameStarted=false;
+let score=0;
+let outs=0;
+let hits=0;
+let runs=0;
+let level=1;
+let pitches=0;
+let ball=null;
+let swingTime=0;
+let swingCooldown=0;
+let messageTimer=0;
+let messageText="Ready to play?";
+let animation=0;
+let particles=[];
+let bases=[false,false,false];
+let pitcherThrow=0;
+let lastPitch=0;
+let difficulty=1;
+let gameTime=0;
+
+function roundedRect(x,y,w,h,r,color){
+ ctx.fillStyle=color;
+ ctx.beginPath();
+ ctx.roundRect(x,y,w,h,r);
+ ctx.fill();
+}
+
+function text(t,x,y,size,color="white"){
+ ctx.font=`bold ${size}px Arial`;
+ ctx.textAlign="center";
+ ctx.fillStyle=color;
+ ctx.fillText(t,x,y);
+}
+
+function drawBackground(){
+ // Sky
+ let sky=ctx.createLinearGradient(0,0,0,230);
+ sky.addColorStop(0,"#75c7f0");
+ sky.addColorStop(1,"#d2eced");
+ ctx.fillStyle=sky;
+ ctx.fillRect(0,0,W,H);
+
+ // Stadium
+ roundedRect(35,35,830,145,20,"#e3e8e1");
+ ctx.fillStyle="#bd5e43";
+ ctx.fillRect(35,120,830,60);
+
+ // Stadium crowd
+ for(let i=0;i<125;i++){
+  let x=45+(i%25)*33;
+  let y=45+Math.floor(i/25)*24;
+  ctx.fillStyle=["#e95f52","#f4c84c","#4a9dca","#4caa74","#ffffff"][i%5];
+  ctx.beginPath();
+  ctx.arc(x,y,5,0,Math.PI*2);
+  ctx.fill();
+ }
+
+ // Grass
+ ctx.fillStyle="#65ad48";
+ ctx.fillRect(0,180,W,H-180);
+
+ // Grass stripes
+ for(let i=0;i<9;i++){
+  ctx.fillStyle=i%2===0?"#75bb50":"#5ba044";
+  ctx.fillRect(i*110,180,55,326);
+ }
+
+ // Baseball diamond
+ ctx.save();
+ ctx.translate(310,350);
+ ctx.rotate(Math.PI/4);
+ ctx.fillStyle="#c58b54";
+ ctx.fillRect(-105,-105,210,210);
+ ctx.fillStyle="#d5a16a";
+ ctx.fillRect(-75,-75,150,150);
+ ctx.restore();
+
+ // Infield
+ ctx.fillStyle="#c9955f";
+ ctx.beginPath();
+ ctx.moveTo(310,245);
+ ctx.lineTo(415,350);
+ ctx.lineTo(310,455);
+ ctx.lineTo(205,350);
+ ctx.closePath();
+ ctx.fill();
+
+ // Outfield arc
+ ctx.strokeStyle="#fff5cc";
+ ctx.lineWidth=3;
+ ctx.beginPath();
+ ctx.arc(310,350,290,Math.PI,Math.PI*2);
+ ctx.stroke();
+
+ // Bases
+ drawBase(310,245);
+ drawBase(415,350);
+ drawBase(310,455);
+ drawBase(205,350);
+
+ // Home plate
+ ctx.fillStyle="white";
+ ctx.beginPath();
+ ctx.moveTo(205,350);
+ ctx.lineTo(225,360);
+ ctx.lineTo(225,375);
+ ctx.lineTo(185,375);
+ ctx.lineTo(185,360);
+ ctx.closePath();
+ ctx.fill();
+
+ // Pitcher's mound
+ ctx.fillStyle="#b67f50";
+ ctx.beginPath();
+ ctx.ellipse(460,350,35,22,0,0,Math.PI*2);
+ ctx.fill();
+
+ // Pitcher's rubber
+ ctx.fillStyle="white";
+ ctx.fillRect(453,347,14,5);
+
+ ctx.restore();
+}
+
+function drawBase(x,y){
+ ctx.save();
+ ctx.translate(x,y);
+ ctx.rotate(Math.PI/4);
+ ctx.fillStyle="white";
+ ctx.fillRect(-9,-9,18,18);
+ ctx.restore();
+}
+
+function drawCharacter(x,y,emoji,size=65){
+ text(emoji,x,y,size);
+}
+
+function drawPlayers(){
+ // Batter
+ drawCharacter(155,345,"🌭",70);
+
+ // Batter's bat
+ ctx.save();
+ ctx.translate(160,315);
+ let angle=swingTime>0?-Math.sin(swingTime*15)*1.5:-0.4;
+ ctx.rotate(angle);
+ roundedRect(-5,-75,10,85,5,"#9d6333");
+ ctx.restore();
+
+ // Pitcher
+ drawCharacter(460,320,"🥜",65);
+
+ // Fielders
+ drawCharacter(310,210,"🍟",38);
+ drawCharacter(560,250,"🍕",38);
+ drawCharacter(590,390,"🍩",38);
+ drawCharacter(310,465,"🍔",38);
+ drawCharacter(110,225,"🍿",38);
+
+ // Batter's box
+ ctx.strokeStyle="white";
+ ctx.lineWidth=2;
+ ctx.strokeRect(115,345,100,60);
+}
+
+function drawBall(){
+ if(!ball)return;
+
+ ctx.save();
+ ctx.shadowColor="#0008";
+ ctx.shadowBlur=8;
+ ctx.fillStyle="white";
+ ctx.beginPath();
+ ctx.arc(ball.x,ball.y,ball.radius,0,Math.PI*2);
+ ctx.fill();
+
+ ctx.strokeStyle="#dc5555";
+ ctx.lineWidth=2;
+ ctx.beginPath();
+ ctx.arc(ball.x,ball.y,ball.radius*0.7,-1,1);
+ ctx.stroke();
+ ctx.beginPath();
+ ctx.arc(ball.x,ball.y,ball.radius*0.7,2,4);
+ ctx.stroke();
+ ctx.restore();
+}
+
+function drawParticles(){
+ particles.forEach(p=>{
+  ctx.globalAlpha=Math.max(0,p.life/50);
+  text(p.symbol,p.x,p.y,p.size,p.color);
+  ctx.globalAlpha=1;
+ });
+}
+
+function drawHUD(){
+ roundedRect(20,15,180,34,8,"#17251dcc");
+ text("⚾ INNING "+Math.ceil((pitches+outs)/3),110,39,16,"white");
+
+ if(ball && ball.hit){
+  text("SMASH!",ball.x,ball.y-35,25,"#fff16a");
+ }
+}
+
+function render(){
+ ctx.clearRect(0,0,W,H);
+ drawBackground();
+ drawPlayers();
+ drawBall();
+ drawParticles();
+ drawHUD();
+}
+
+function setMessage(m){
+ messageText=m;
+ document.getElementById("message").textContent=m;
+ messageTimer=100;
+}
+
+function updateStats(){
+ document.getElementById("score").textContent=score;
+ document.getElementById("outs").textContent=outs;
+ document.getElementById("hits").textContent=hits;
+ document.getElementById("runs").textContent=runs;
+ document.getElementById("level").textContent=level;
+}
+
+function startGame(){
+ document.getElementById("startScreen").classList.add("hidden");
+ document.getElementById("endScreen").classList.add("hidden");
+
+ if(!gameStarted){
+  gameStarted=true;
+  playing=true;
+  gameLoop();
+ }else{
+  playing=true;
+ }
+ setMessage("PLAY BALL! ⚾");
+ spawnPitch();
+}
+
+function restart(){
+ score=0;
+ outs=0;
+ hits=0;
+ runs=0;
+ level=1;
+ pitches=0;
+ bases=[false,false,false];
+ particles=[];
+ ball=null;
+ gameStarted=false;
+ playing=false;
+ swingTime=0;
+ updateStats();
+ document.getElementById("endScreen").classList.add("hidden");
+ document.getElementById("startScreen").classList.remove("hidden");
+ setMessage("Ready to play?");
+ render();
+}
+
+function spawnPitch(){
+ if(!playing || ball)return;
+
+ pitcherThrow=1;
+ ball={
+  x:710,
+  y:290+Math.random()*25,
+  radius:11,
+  vx:-(4.5+level*0.65+Math.random()*1.2),
+  vy:0,
+  hit:false,
+  age:0
+ };
+
+ pitches++;
+ lastPitch=gameTime;
+}
+
+function swing(){
+ if(!playing || swingCooldown>0)return;
+
+ swingTime=1;
+ swingCooldown=35;
+
+ if(!ball || ball.hit)return;
+
+ const distance=Math.abs(ball.x-190);
+
+ if(distance<105){
+  hitBall(distance);
+ }else{
+  setMessage("SWING AND A MISS!");
+ }
+}
+
+function hitBall(distance){
+ ball.hit=true;
+ hits++;
+
+ let quality=1-distance/105;
+
+ let result;
+ if(quality>0.88){
+  result="HOME RUN! 💥";
+  score+=1000;
+  runs+=1+countRunners();
+  bases=[false,false,false];
+  ball.vx=-12;
+  ball.vy=-18;
+ }else if(quality>0.68){
+  result="TRIPLE! 🚀";
+  score+=500;
+  advanceBases(3);
+  ball.vx=-9;
+  ball.vy=-13;
+ }else if(quality>0.45){
+  result="DOUBLE! 🔥";
+  score+=300;
+  advanceBases(2);
+  ball.vx=-8;
+  ball.vy=-10;
+ }else if(quality>0.2){
+  result="SINGLE! ⚾";
+  score+=150;
+  advanceBases(1);
+  ball.vx=-7;
+  ball.vy=-8;
+ }else{
+  result="FOUL BALL!";
+  score+=25;
+  ball.vx=-5;
+  ball.vy=-5;
+  ball.foul=true;
+ }
+
+ ball.age=0;
+ ball.gravity=0.4;
+
+ setMessage(result);
+ updateStats();
+
+ for(let i=0;i<12;i++){
+  particles.push({
+   x:190,y:290,
+   vx:(Math.random()-.5)*10,
+   vy:(Math.random()-.5)*10,
+   life:40,
+   symbol:["⭐","✨","⚡"][i%3],
+   size:20
+  });
+ }
+}
+
+function countRunners(){
+ return bases.filter(Boolean).length;
+}
+
+function advanceBases(n){
+ let newBases=[false,false,false];
+ let newRuns=0;
+
+ for(let i=2;i>=0;i--){
+  if(bases[i]){
+   let destination=i+n;
+   if(destination>=3)newRuns++;
+   else newBases[destination]=true;
+  }
+ }
+
+ if(n>=4)newRuns++;
+
+ if(n<=3){
+  if(n===1){
+   if(bases[2])newRuns++;
+   newBases[2]=bases[1];
+   newBases[1]=bases[0];
+   newBases[0]=true;
+  }else if(n===2){
+   if(bases[2])newRuns++;
+   if(bases[1])newRuns++;
+   newBases[2]=bases[0];
+   newBases[1]=true;
+  }else{
+   newRuns+=bases.filter(Boolean).length;
+   newBases[2]=true;
+  }
+ }
+
+ bases=newBases;
+ runs+=newRuns;
+}
+
+function recordOut(){
+ outs++;
+ setMessage("OUT! 😵");
+ updateStats();
+
+ if(outs>=3){
+  playing=false;
+  document.getElementById("finalScore").textContent=
+   "Final Score: "+score+" | Hits: "+hits+" | Runs: "+runs;
+  setTimeout(()=>{
+   document.getElementById("endScreen").classList.remove("hidden");
+  },900);
+ }
+}
+
+function update(){
+ if(!playing)return;
+
+ gameTime++;
+ if(swingTime>0)swingTime-=0.065;
+ if(swingCooldown>0)swingCooldown--;
+
+ if(ball){
+  ball.age++;
+
+  if(!ball.hit){
+   ball.x+=ball.vx;
+   ball.y+=ball.vy;
+
+   if(ball.x<150){
+    ball=null;
+    recordOut();
+   }
+  }else{
+   ball.x+=ball.vx;
+   ball.y+=ball.vy;
+   ball.vy+=ball.gravity;
+   ball.vx*=0.995;
+
+   if(ball.y>440 || ball.x<0 || ball.x>950 || ball.age>100){
+    ball=null;
+
+    if(playing){
+     if(pitches%3===0)level=Math.min(10,1+Math.floor(hits/3));
+     updateStats();
+     setTimeout(()=>spawnPitch(),750);
+    }
+   }
+  }
+ }
+
+ particles.forEach(p=>{
+  p.x+=p.vx;
+  p.y+=p.vy;
+  p.life--;
+ });
+ particles=particles.filter(p=>p.life>0);
+
+ if(messageTimer>0)messageTimer--;
+
+ if(!ball && playing && gameTime-lastPitch>100){
+  spawnPitch();
+ }
+}
+
+let previousTime=0;
+let accumulator=0;
+
+function gameLoop(time=0){
+ if(!gameStarted)return;
+
+ let delta=Math.min(time-previousTime,50);
+ previousTime=time;
+ accumulator+=delta;
+
+ while(accumulator>=1000/60){
+  update();
+  accumulator-=1000/60;
+ }
+
+ render();
+
+ if(gameStarted)requestAnimationFrame(gameLoop);
+}
+
+document.addEventListener("keydown",e=>{
+ if(e.code==="Space"){
+  e.preventDefault();
+  if(!gameStarted)startGame();
+  else swing();
+ }
+
+ if(e.code==="Enter" && !playing && gameStarted){
+  restart();
+ }
+});
+
+render();
+updateStats();
+</script>
+</body>
+</html>
